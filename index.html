@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Streaks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE quiet, personal, nothing extra
+   IDEA a wall calendar where every day is a square you fill in
+   PICTURE one full-year grid per habit, 53 weeks x 7 days
+   COLOUR black, white and greys only
+   TYPE Inter, small labels, one number that matters (the streak) */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f0f0f);--ink:light-dark(#141414,#ededed);--mute:light-dark(#8a8a8a,#7a7a7a);--line:light-dark(#ececec,#222);--empty:light-dark(#f0f0f0,#1c1c1c);--hov:light-dark(#f5f5f5,#1a1a1a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px) 64px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:28px}
+h1{font-size:18px;font-weight:500;margin:0;margin-right:auto;letter-spacing:-.01em}
+button,input{font:inherit;color:inherit}
+.btn{background:none;border:0;border-radius:6px;height:36px;min-width:36px;padding:0 12px;cursor:pointer}
+.btn:hover{background:var(--hov)}
+.btn:focus-visible,input:focus-visible,.cell:focus-visible{outline:2px solid #2f81f7;outline-offset:1px}
+.yr{display:flex;align-items:center;gap:6px}.yr b{font-weight:500;min-width:44px;text-align:center}
+.card{border-bottom:1px solid var(--line);padding:22px 0 18px}.card:first-child{padding-top:0}
+.top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.name{font-weight:500;font-size:15px;border:0;background:none;padding:2px 4px;margin-left:-4px;border-radius:4px;width:auto;field-sizing:content;min-width:60px;max-width:100%}
+.name:hover{background:var(--hov)}
+.stats{margin-left:auto;color:var(--mute);font-size:13px;display:flex;gap:14px;flex-wrap:wrap}
+.stats b{color:var(--ink);font-weight:500}
+.scroll{overflow-x:auto;padding-bottom:4px}
+.cal{display:grid;grid-template-columns:28px minmax(0,1fr);gap:4px 6px;min-width:640px}
+.months,.grid{display:grid;grid-template-columns:repeat(53,minmax(0,1fr));gap:3px}
+.months{font-size:12px;color:var(--mute);height:16px}
+.months span{white-space:nowrap}
+.grid{grid-auto-flow:column;grid-template-rows:repeat(7,auto)}
+.days{display:grid;grid-template-rows:repeat(7,minmax(0,1fr));gap:3px;font-size:11px;color:var(--mute)}
+.days span{line-height:1;align-self:center}
+.cell{aspect-ratio:1;border-radius:2px;background:var(--empty);border:0;padding:0;cursor:pointer}
+.cell.out{visibility:hidden}
+.cell.future{opacity:.4;cursor:default}
+.cell.today{outline:1px solid var(--mute);outline-offset:-1px}
+.foot{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12px;color:var(--mute);flex-wrap:wrap}
+.link{background:none;border:0;color:var(--mute);cursor:pointer;padding:6px 4px;font-size:12px}.link:hover{color:var(--ink)}
+.add{display:flex;gap:8px;margin-top:8px}
+.add input{flex:1;height:40px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:0 14px;font-size:16px}
+.note{color:var(--mute);font-size:12px;margin-top:22px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap;display:none;z-index:9}
+@media(max-width:600px){.stats{margin-left:0;width:100%}}
+@media(prefers-reduced-motion:no-preference){.cell{transition:background-color .15s}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Streaks</h1>
+<div class="yr"><button class="btn" id="prev" aria-label="Previous year">‹</button><b id="year"></b><button class="btn" id="next" aria-label="Next year">›</button></div>
+</header>
+<div id="list"></div>
+<form class="add" id="addf"><input id="addi" placeholder="Add something to track…" maxlength="40" autocomplete="off"><button class="btn" style="height:40px;color:var(--mute)">Add</button></form>
+<p class="note" id="note">Tap a day to log it. Tap again to darken, a fifth tap clears. Saved in this browser.</p>
+</main>
+<div id="tip"></div>
+<script>
+{
+const GD=['#333','#5c5c5c','#999','#e6e6e6'],GL=['#d4d4d4','#a3a3a3','#5e5e5e','#141414'];
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+let state={trackers:[{id:'coding',name:'Coding',src:'github',days:{}},{id:'workout',name:'Workout',days:{}},{id:'reading',name:'Reading',days:{}}]};
+try{const l=JSON.parse(localStorage.getItem('streaks')||'null');if(l&&l.trackers)state=l}catch(e){}
+let gh={};
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const now=new Date();const today=key(now);
+let year=now.getFullYear();
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const shade=(c,l)=>(dark()?GD:GL)[l-1];
+
+function streaks(days){
+  const ks=Object.keys(days).filter(k=>days[k]>0).sort();
+  let longest=0,run=0,prev=null;
+  for(const k of ks){const d=new Date(k+'T12:00');if(prev&&Math.round((d-prev)/864e5)===1)run++;else run=1;longest=Math.max(longest,run);prev=d}
+  let cur=0;const d=new Date(now);d.setHours(12);
+  if(!days[key(d)])d.setDate(d.getDate()-1);
+  while(days[key(d)]>0){cur++;d.setDate(d.getDate()-1)}
+  return{cur,longest,total:ks.length};
+}
+
+function grid(t){
+  const jan1=new Date(year,0,1);const start=new Date(jan1);start.setDate(1-jan1.getDay());
+  let cells='',months='';
+  for(let w=0;w<53;w++){
+    for(let r=0;r<7;r++){
+      const d=new Date(start);d.setDate(start.getDate()+w*7+r);const k=key(d);
+      if(d.getFullYear()!==year){cells+='<span class="cell out"></span>';continue}
+      if(d.getDate()===1)months+=`<span style="grid-column:${w+1}">${MON[d.getMonth()]}</span>`;
+      const lv=t.days[k]||0,fut=k>today;
+      cells+=`<button class="cell${fut?' future':''}${k===today?' today':''}" data-k="${k}" ${fut?'disabled':''} style="${lv?'background:'+shade(t.color,lv):''}" aria-label="${k}${lv?', logged':''}"></button>`;
+    }
+  }
+  return `<div class="scroll"><div class="cal"><span></span><div class="months">${months}</div><div class="days"><span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span></div><div class="grid">${cells}</div></div></div>`;
+}
+
+function render(){
+  for(const t of state.trackers)if(t.src==='github')t.days=gh;
+  document.getElementById('year').textContent=year;
+  document.getElementById('next').disabled=year>=now.getFullYear();
+  const list=document.getElementById('list');
+  if(!state.trackers.length){list.innerHTML='<p class="note">Nothing tracked yet. Add your first habit below.</p>';return}
+  list.innerHTML=state.trackers.map(t=>{
+    const s=streaks(t.days);const inYear=Object.keys(t.days).filter(k=>k.startsWith(year+'-')&&t.days[k]>0).length;
+    return `<section class="card" data-id="${esc(t.id)}">
+<div class="top"><input class="name" value="${esc(t.name)}" aria-label="Tracker name" maxlength="40">
+<div class="stats"><span><b>${s.cur}</b> day streak</span><span>Longest <b>${s.longest}</b></span><span><b>${inYear}</b> days in ${year}</span></div></div>
+${grid(t)}
+<div class="foot">${t.src?'<span class="link">Synced from GitHub</span>':''}<button class="link" data-act="del">Delete</button></div>
+</section>`}).join('');
+  for(const s of list.querySelectorAll('.scroll'))s.scrollLeft=s.scrollWidth;
+}
+
+let confirmDel=null;
+function save(){try{localStorage.setItem('streaks',JSON.stringify({trackers:state.trackers.map(t=>t.src?{...t,days:{}}:t)}))}catch(e){}}
+const find=el=>state.trackers.find(t=>t.id===el.closest('.card')?.dataset.id);
+
+document.getElementById('list').addEventListener('click',e=>{
+  const c=e.target.closest('.cell[data-k]');const t=find(e.target);if(!t)return;
+  if(c&&!c.disabled){if(t.src)return;const k=c.dataset.k;const lv=((t.days[k]||0)+1)%5;if(lv)t.days[k]=lv;else delete t.days[k];save();render();return}
+  if(e.target.dataset.act==='del'){
+    if(confirmDel!==t.id){confirmDel=t.id;e.target.textContent='Tap again to delete';setTimeout(()=>{confirmDel=null;render()},3000);return}
+    state.trackers=state.trackers.filter(x=>x!==t);confirmDel=null;save();render();
+  }
+});
+document.getElementById('list').addEventListener('change',e=>{
+  if(!e.target.classList.contains('name'))return;const t=find(e.target);const v=e.target.value.trim();
+  if(t&&v){t.name=v;save()}else render();
+});
+const tip=document.getElementById('tip');
+document.getElementById('list').addEventListener('pointerover',e=>{
+  const c=e.target.closest('.cell[data-k]');if(!c){tip.style.display='none';return}
+  const t=find(c);const lv=t?.days[c.dataset.k]||0;const d=new Date(c.dataset.k+'T12:00');
+  tip.textContent=(lv?lv+(lv>1?' × logged':' × logged'):'Not logged')+' · '+d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+  const r=c.getBoundingClientRect();tip.style.display='block';
+  tip.style.left=Math.max(4,Math.min(innerWidth-tip.offsetWidth-4,r.left+r.width/2-tip.offsetWidth/2))+'px';tip.style.top=(r.top-30)+'px';
+});
+document.getElementById('list').addEventListener('pointerleave',()=>tip.style.display='none');
+document.getElementById('addf').addEventListener('submit',e=>{
+  e.preventDefault();const i=document.getElementById('addi');const v=i.value.trim();if(!v)return;
+  state.trackers.push({id:'t'+Date.now().toString(36),name:v,color:'grey',days:{}});
+  i.value='';save();render();
+});
+document.getElementById('prev').addEventListener('click',()=>{year--;render()});
+document.getElementById('next').addEventListener('click',()=>{if(year<now.getFullYear()){year++;render()}});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',render);
+new MutationObserver(render).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+render();
+fetch('data/github.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.days){gh=d.days;render()}}).catch(()=>{});
+}
+</script>
+</body>
+</html>
